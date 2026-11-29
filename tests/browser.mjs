@@ -69,6 +69,9 @@ async function setup(t, mock, mobile = false) {
     });
   });
   await page.goto(url);
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  assert.match(csp, /connect-src https:\/\/api\.github\.com;/);
+  assert.doesNotMatch(csp, /unsafe-inline/);
   return { page, checkErrors() { assert.deepEqual(errors, []); assert.equal(externalCalls, 0); } };
 }
 
