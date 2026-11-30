@@ -182,7 +182,15 @@
     confirmDelete = false;
     await tick();
     if (!dialog.open) dialog.showModal();
-    else dialog.querySelector<HTMLElement>('[data-focus]')?.focus();
+    const target = dialog.querySelector<HTMLElement>('[data-focus]:not(:disabled)') ?? dialog.querySelector('h2');
+    target?.focus();
+  }
+
+  async function setConfirmation(action: 'delete' | 'disconnect', open: boolean) {
+    if (action === 'delete') confirmDelete = open;
+    else confirmDisconnect = open;
+    await tick();
+    dialog.querySelector<HTMLElement>(open ? '[data-cancel-confirmation]' : '[data-destructive]')?.focus();
   }
 
   function closePanel() {
@@ -222,7 +230,7 @@
 
   async function replaceToken(event: SubmitEvent) {
     event.preventDefault();
-    if (!connection || !replacement.trim()) return;
+    if (!connection || !replacement.trim() || confirmDisconnect) return;
     const next = { ...connection, token: replacement.trim(), remember: rememberReplacement };
     await run(async () => {
       const client = new Notebook(next);
@@ -263,7 +271,7 @@
 
   async function saveNote(event: SubmitEvent) {
     event.preventDefault();
-    if (!draft || !api || !snapshot || staleNote || expired) return;
+    if (!draft || !api || !snapshot || staleNote || expired || confirmDelete) return;
     const { body, tags, original } = draft;
     const client = api;
     const before = snapshot;
@@ -290,7 +298,7 @@
 
   async function saveTag(event: Event, remove = false) {
     event.preventDefault();
-    if (!snapshot || !api || !tagDraft || staleTag || expired) return;
+    if (!snapshot || !api || !tagDraft || staleTag || expired || (confirmDelete && !remove)) return;
     const { name, description, original } = tagDraft;
     const before = snapshot;
     const client = api;
@@ -329,121 +337,148 @@
   }
 </script>
 
+{#if snapshot}<a class="skip-link" href="#main-content">Skip to content</a>{/if}
 <header class="masthead">
-  <div class="brand"><span class="brand-icon"><Icon name="book" size={19} /></span><span>Githago</span></div>
-  {#if snapshot && connection}
-    <a class="repo-link" href={repositoryUrl(connection)} target="_blank" rel="noreferrer">{connection.owner}/{connection.repo} <Icon name="external" size={13} /></a>
-    <div class="toolbar">
-      <button class="quiet" onclick={() => refresh()} disabled={busy}><Icon name="refresh" size={16} /> <span>{busy ? 'Working…' : 'Refresh'}</span></button>
-      <button class="quiet icon-button" onclick={openSettings} disabled={busy} aria-label="Settings" title="Settings"><Icon name="settings" size={18} /></button>
-      {#if !readOnly}<button class="primary" onclick={() => openNote()} disabled={busy || expired}><Icon name="plus" size={17} /> New note</button>{/if}
-    </div>
-  {/if}
+  <div class="header-content">
+    <div class="brand"><Icon name="book" size={20} /> Githago</div>
+    {#if snapshot && connection}
+      <a class="repo-link" href={repositoryUrl(connection)} target="_blank" rel="noreferrer">
+        <span>{connection.owner}/{connection.repo}</span><Icon name="external" size={14} />
+      </a>
+      <div class="toolbar">
+        <button class="quiet refresh" onclick={() => refresh()} disabled={busy} aria-label={busy ? 'Working…' : 'Refresh'} title="Refresh">
+          <Icon name="refresh" size={18} /><span>{busy ? 'Working…' : 'Refresh'}</span>
+        </button>
+        <button class="quiet icon-button" onclick={openSettings} disabled={busy} aria-label="Settings" title="Settings"><Icon name="settings" size={20} /></button>
+        {#if !readOnly}<button class="primary" onclick={() => openNote()} disabled={busy || expired}><Icon name="plus" size={18} /> New note</button>{/if}
+      </div>
+    {/if}
+  </div>
 </header>
 
 {#if snapshot}
   <div class="workspace">
-    <aside class="sidebar">
+    <div class="workspace-bar">
       <nav aria-label="Notebook">
-        <button class:active={page === 'notes'} aria-current={page === 'notes' ? 'page' : undefined} onclick={() => page = 'notes'}><Icon name="notes" /> Notes</button>
-        <button class:active={page === 'tags'} aria-current={page === 'tags' ? 'page' : undefined} onclick={() => page = 'tags'}><Icon name="tags" /> Tag definitions</button>
+        <button aria-current={page === 'notes' ? 'page' : undefined} onclick={() => page = 'notes'}>Notes</button>
+        <button aria-current={page === 'tags' ? 'page' : undefined} onclick={() => page = 'tags'}>Tag definitions</button>
       </nav>
-      {#if page === 'notes'}
-        <details class="filters" open>
-          <summary><Icon name="filter" size={16} /> Tag filters</summary>
-          <div class="filter-options">
-            <button class="quiet small" type="button" onclick={switchQuery}>{advanced ? 'Use tag selection' : 'Use boolean query'}</button>
-            {#if advanced}
-              <label class="sr-only" for="query">Boolean tag query</label>
-              <textarea id="query" rows="3" bind:value={expression} placeholder={'ideas AND NOT "in progress"'}></textarea>
-              <p class="muted small">Use AND, OR, NOT and parentheses. Quote names with spaces.</p>
-            {:else}
-              {#if tags.length}
-                <div class="match">
-                  <label for="match-mode">Match</label>
-                  <select id="match-mode" bind:value={matchMode}><option value="AND">All tags</option><option value="OR">Any tag</option></select>
-                </div>
-                <div class="filter-tags">
-                  {#each tags as tag (tag)}
-                    <label class="check"><input type="checkbox" checked={selectedTags.includes(tag)} onchange={() => selectedTags = toggle(selectedTags, tag)} /> <span>{tag}</span></label>
-                  {/each}
-                </div>
-              {:else}<p class="muted small">No tags yet.</p>{/if}
-            {/if}
-            {#if selectedTags.length || expression}
-              <button class="quiet small" onclick={() => { selectedTags = []; expression = ''; }}>Clear tag filters</button>
-            {/if}
-          </div>
-        </details>
-      {/if}
-      <div class="sidebar-foot">
-        {#if readOnly}<p>Read-only</p>{/if}
-        {#if lastLoaded}<p>Last refreshed <time datetime={lastLoaded.toISOString()} title={lastLoaded.toLocaleString()}>{lastLoaded.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time></p>{/if}
-      </div>
-    </aside>
+      {#if readOnly}<span class="badge">Read-only</span>{/if}
+    </div>
 
-    <main class="main-content">
-      {#if error}<div class="error banner" role="alert">{error} {#if expired}<button onclick={openSettings}>Replace token</button>{/if}</div>{/if}
-      <p class="sr-only" role="status">{feedback}</p>
+    <main id="main-content" class="main-content" tabindex="-1">
+      {#if error}
+        <div class="notice error banner" role="alert">
+          <p>{error}</p>
+          {#if expired}<button type="button" onclick={openSettings}>Replace token</button>{/if}
+        </div>
+      {/if}
+      <p class="workspace-feedback" role="status">{feedback}</p>
       {#if page === 'notes'}
         <div class="section-heading">
           <h1>Notes</h1>
-          <div class="view-switch" role="group" aria-label="View">
-            <button class:active={view === 'notes'} aria-pressed={view === 'notes'} onclick={() => view = 'notes'}><Icon name="notes" size={16} /> Notes</button>
-            <button class:active={view === 'aggregate'} aria-pressed={view === 'aggregate'} onclick={() => view = 'aggregate'}><Icon name="document" size={16} /> Aggregate</button>
-          </div>
+          <fieldset class="segmented">
+            <legend class="sr-only">View</legend>
+            <label><input type="radio" name="note-view" value="notes" bind:group={view} /> Notes</label>
+            <label><input type="radio" name="note-view" value="aggregate" bind:group={view} /> Aggregate</label>
+          </fieldset>
         </div>
-        <label class="search"><Icon name="search" size={18} /><input type="search" aria-label="Search notes" placeholder="Search notes" bind:value={search} /></label>
+
+        <label class="search">
+          <Icon name="search" size={20} />
+          <input type="search" aria-label="Search notes" placeholder="Search notes" bind:value={search} />
+        </label>
+
+        <details class="filters">
+          <summary class="button">
+            <Icon name="filter" size={18} />
+            {advanced && expression.trim() ? 'Tag query' : 'Tag filters'}
+            {#if !advanced && selectedTags.length}<span class="filter-count">({selectedTags.length})</span>{/if}
+            <span class="disclosure-icon"><Icon name="down" size={16} /></span>
+          </summary>
+          <div class="filter-options">
+            <div class="filter-actions">
+              {#if !advanced && tags.length}
+                <label class="sr-only" for="match-mode">Match tags</label>
+                <select id="match-mode" bind:value={matchMode}><option value="AND">All tags</option><option value="OR">Any tag</option></select>
+              {/if}
+              <button class="quiet" type="button" onclick={switchQuery}>{advanced ? 'Use tag selection' : 'Use boolean query'}</button>
+              {#if selectedTags.length || expression}
+                <button class="quiet" type="button" onclick={() => { selectedTags = []; expression = ''; }}>Clear tag filters</button>
+              {/if}
+            </div>
+            {#if advanced}
+              <div class="field">
+                <label for="query">Boolean tag query</label>
+                <textarea id="query" rows="3" bind:value={expression} aria-describedby="query-help" aria-invalid={result.error ? true : undefined} placeholder={'ideas AND NOT "in progress"'}></textarea>
+                <p id="query-help" class="muted small">Use AND, OR, NOT and parentheses. Quote names with spaces.</p>
+              </div>
+            {:else if tags.length}
+              <div class="filter-tags">
+                {#each tags as tag (tag)}
+                  <label class="chip-check"><input type="checkbox" checked={selectedTags.includes(tag)} onchange={() => selectedTags = toggle(selectedTags, tag)} /><span>{tag}</span></label>
+                {/each}
+              </div>
+            {:else}
+              <p class="muted">No tags yet.</p>
+            {/if}
+          </div>
+        </details>
+
         <div class="results-bar">
-          <span aria-live="polite">{result.notes.length} {result.notes.length === 1 ? 'note' : 'notes'}</span>
+          <p aria-live="polite">{result.notes.length} {result.notes.length === 1 ? 'note' : 'notes'}</p>
           <div class="results-actions">
             <label for="sort" class="sr-only">Sort notes</label>
             <select id="sort" bind:value={sort}><option value="title">First line A–Z</option><option value="filename">Filename A–Z</option></select>
-            {#if view === 'aggregate'}<button onclick={copyAggregate} disabled={!result.notes.length}><Icon name="copy" size={15} />Copy</button>{/if}
+            {#if view === 'aggregate'}<button type="button" onclick={copyAggregate} disabled={!result.notes.length}><Icon name="copy" size={16} /> Copy</button>{/if}
           </div>
         </div>
-        {#if view === 'aggregate' && feedback}<p class="muted small">{feedback}</p>{/if}
+
         {#if result.error}
-          <p class="error" role="alert">{result.error}</p>
+          <p class="notice error" role="alert">{result.error}</p>
         {:else if !result.notes.length}
-          <div class="empty"><Icon name="book" size={24} /><h2>{snapshot.notes.length ? 'No matching notes' : 'No notes yet'}</h2>
-            {#if snapshot.notes.length}<p>Try a different search or tag filter.</p>
-            {:else if !readOnly}<button onclick={() => openNote()} disabled={expired || busy}><Icon name="plus" size={16} /> Create a note</button>{/if}
+          <div class="empty">
+            <span class="empty-icon"><Icon name="document" size={20} /></span>
+            <h2>{snapshot.notes.length ? 'No matching notes' : 'No notes yet'}</h2>
+            {#if snapshot.notes.length}<p>Try a different search or tag filter.</p>{/if}
           </div>
         {:else if view === 'aggregate'}
           <pre class="aggregate">{documentText}</pre>
         {:else}
-          <ul class="note-list">
+          <ul class="entry-list">
             {#each result.notes as note (note.path)}
-              <li><button class="note-item" onclick={() => openNote(note)} disabled={busy} aria-label={'Open ' + note.path}>
-                <Icon name="document" size={19} />
-                <div>
-                  <h2>{noteLabel(note)}</h2>
-                  {#if note.body.trim().includes('\n')}<p>{note.body.trim().split(/\r?\n/).slice(1).join('\n').trim()}</p>{/if}
-                  {#if note.tags.length}<div class="chips">{#each note.tags as tag (tag)}<span>{tag}</span>{/each}</div>{/if}
-                </div>
-                <Icon name="chevron" size={15} />
-              </button></li>
+              <li>
+                <button class="entry" onclick={() => openNote(note)} disabled={busy} aria-label={noteLabel(note) + ' · Open ' + note.path}>
+                  <span class="entry-content">
+                    <span class="entry-title">{noteLabel(note)}</span>
+                    {#if note.body.trim().includes('\n')}<span class="entry-preview">{note.body.trim().split(/\r?\n/).slice(1).join('\n').trim()}</span>{/if}
+                    {#if note.tags.length}<span class="chips">{#each note.tags as tag (tag)}<span class="badge">{tag}</span>{/each}</span>{/if}
+                  </span>
+                  <Icon name="right" size={18} />
+                </button>
+              </li>
             {/each}
           </ul>
         {/if}
       {:else}
-        <div class="section-heading"><h1>Tag definitions</h1>
-          {#if !readOnly}<button onclick={() => openTag()} disabled={busy || expired}><Icon name="plus" size={16} /> New tag</button>{/if}
+        <div class="section-heading">
+          <h1>Tag definitions</h1>
+          {#if !readOnly}<button onclick={() => openTag()} disabled={busy || expired}><Icon name="plus" size={18} /> New tag</button>{/if}
         </div>
         {#if !tags.length}
-          <div class="empty"><Icon name="tags" size={24} /><h2>No tags yet</h2></div>
+          <div class="empty"><span class="empty-icon"><Icon name="tags" size={20} /></span><h2>No tags yet</h2></div>
         {:else}
-          <ul class="note-list">
+          <ul class="entry-list">
             {#each tags as tag (tag)}
               <li>
                 {#if readOnly}
-                  <div class="tag-item"><h2>{tag}</h2><p>{snapshot.definitions.get(tag) ?? 'No definition.'}</p></div>
+                  <div class="entry">
+                    <div class="entry-content"><h2 class="entry-title">{tag}</h2><p class="entry-description">{snapshot.definitions.get(tag) ?? 'No definition.'}</p></div>
+                  </div>
                 {:else}
-                  <button class="note-item" onclick={() => openTag(tag)} disabled={busy || expired}>
-                    <Icon name="tags" size={18} />
-                    <div><h2>{tag}</h2><p>{snapshot.definitions.get(tag) ?? 'No definition.'}</p></div>
-                    <Icon name="chevron" size={15} />
+                  <button class="entry" onclick={() => openTag(tag)} disabled={busy || expired}>
+                    <span class="entry-content"><span class="entry-title">{tag}</span><span class="entry-description">{snapshot.definitions.get(tag) ?? 'No definition.'}</span></span>
+                    <Icon name="right" size={18} />
                   </button>
                 {/if}
               </li>
@@ -451,6 +486,9 @@
           </ul>
         {/if}
       {/if}
+      <footer class="workspace-footer">
+        {#if lastLoaded}<p>Last refreshed <time datetime={lastLoaded.toISOString()} title={lastLoaded.toLocaleString()}>{lastLoaded.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time></p>{/if}
+      </footer>
     </main>
   </div>
 {:else if loading}
@@ -461,21 +499,21 @@
 
 <dialog bind:this={dialog} aria-labelledby="dialog-title" oncancel={(event) => { event.preventDefault(); closePanel(); }}>
   <div class="dialog-heading">
-    <h2 id="dialog-title">{panel === 'settings' ? 'Settings' : panel === 'tag' ? tagDraft?.original ? 'Edit tag' : 'New tag' :
+    <h2 id="dialog-title" tabindex="-1">{panel === 'settings' ? 'Settings' : panel === 'tag' ? tagDraft?.original ? 'Edit tag' : 'New tag' :
       readOnly ? 'Note' : draft?.original ? 'Edit note' : 'New note'}</h2>
     <button class="quiet icon-button" onclick={closePanel} aria-label="Close" disabled={busy}><Icon name="close" /></button>
   </div>
-  {#if panelError}<p class="error" role="alert">{panelError}</p>{/if}
+  {#if panelError}<p class="notice error" role="alert">{panelError}</p>{/if}
   {#if expired && panel !== 'settings'}<button type="button" onclick={openSettings}>Replace token</button>{/if}
   {#if panel === 'note' && draft}
     {#if draft.original}<p class="filename">{draft.original.path}</p>{/if}
     {#if readOnly}
       <pre class="note-text">{draft.body}</pre>
-      <div class="chips">{#each draft.tags as tag (tag)}<span>{tag}</span>{/each}</div>
+      <div class="chips">{#each draft.tags as tag (tag)}<span class="badge">{tag}</span>{/each}</div>
     {:else}
       <form onsubmit={saveNote}>
         {#if staleNote}
-          <section class="notice">
+          <section class="notice warning" aria-label="Remote changes">
             <p>{liveNote ? 'This note changed on GitHub. Review the current version before saving your draft.' : 'This note was deleted on GitHub. You can keep your draft as a new note.'}</p>
             {#if liveNote}
               <pre class="note-text remote-text">{liveNote.body}</pre>
@@ -484,8 +522,10 @@
             <button type="button" disabled={busy} onclick={() => { if (draft) draft.original = liveNote; }}>{liveNote ? 'Keep draft and use current revision' : 'Keep as a new note'}</button>
           </section>
         {/if}
-        <label for="note-body">Note text</label>
-        <textarea id="note-body" class="editor" data-focus rows="10" bind:value={draft.body} disabled={busy}></textarea>
+        <div class="field">
+          <label for="note-body">Note text</label>
+          <textarea id="note-body" class="editor" data-focus rows="10" bind:value={draft.body} disabled={busy}></textarea>
+        </div>
         {#if tags.length || draft.tags.length}
           <fieldset class="editor-tags" disabled={busy}>
             <legend>Tags</legend>
@@ -495,23 +535,24 @@
           </fieldset>
         {/if}
         {#if confirmDelete}
-          <div class="notice" role="alert">Delete this note from the notebook?{#if draftChanged} Your unsaved edits will also be discarded.{/if}</div>
+          <div class="notice warning" role="alert">Delete this note from the notebook?{#if draftChanged} Your unsaved edits will also be discarded.{/if}</div>
         {/if}
         <div class="actions split">
           <div class="actions">
             {#if draft.original}
-              <button class="danger" type="button" disabled={busy || staleNote || expired} onclick={() => confirmDelete ? removeNote() : confirmDelete = true}>{confirmDelete ? 'Confirm deletion' : 'Delete'}</button>
+              <button class="danger" class:danger-solid={confirmDelete} data-destructive type="button" disabled={busy || staleNote || expired || conflict} onclick={() => confirmDelete ? removeNote() : setConfirmation('delete', true)}>{confirmDelete ? 'Confirm deletion' : 'Delete'}</button>
             {/if}
+            {#if confirmDelete}<button class="quiet" data-cancel-confirmation type="button" onclick={() => setConfirmation('delete', false)} disabled={busy}>Cancel</button>{/if}
             {#if conflict}<button type="button" onclick={() => refresh(true)} disabled={busy}>Refresh</button>{/if}
           </div>
-          <button class="primary" type="submit" disabled={busy || staleNote || expired || conflict}>{busy ? 'Working…' : 'Save note'}</button>
+          {#if !confirmDelete}<button class="primary" type="submit" disabled={busy || staleNote || expired || conflict}>{busy ? 'Working…' : 'Save note'}</button>{/if}
         </div>
       </form>
     {/if}
   {:else if panel === 'tag' && tagDraft}
     <form onsubmit={saveTag}>
       {#if staleTag}
-        <div class="notice">
+        <div class="notice warning">
           <p>Tag definitions changed on GitHub. Review the current definition before saving your draft.</p>
           {#if tagDraft.original}<pre class="note-text remote-text">{snapshot?.definitions.get(tagDraft.original) ?? 'This tag no longer exists.'}</pre>{/if}
           <button type="button" disabled={busy} onclick={() => { if (tagDraft && snapshot) {
@@ -520,36 +561,47 @@
           } }}>Keep draft and use current revision</button>
         </div>
       {/if}
-      <label for="tag-name">Tag name</label>
-      <input id="tag-name" data-focus bind:value={tagDraft.name} required disabled={busy || Boolean(tagUsage)} />
-      <label for="tag-description">Description</label>
-      <textarea id="tag-description" rows="5" bind:value={tagDraft.description} disabled={busy}></textarea>
+      <div class="field">
+        <label for="tag-name">Tag name</label>
+        <input id="tag-name" data-focus bind:value={tagDraft.name} required disabled={busy || Boolean(tagUsage)} />
+      </div>
+      <div class="field">
+        <label for="tag-description">Description</label>
+        <textarea id="tag-description" data-focus rows="5" bind:value={tagDraft.description} disabled={busy}></textarea>
+      </div>
       {#if tagUsage}<p class="muted small">Used by {tagUsage} {tagUsage === 1 ? 'note' : 'notes'}. Remove it from those notes to rename or delete it.</p>{/if}
-      {#if confirmDelete}<p class="notice" role="alert">Delete this tag definition?</p>{/if}
+      {#if confirmDelete}<p class="notice warning" role="alert">Delete this tag definition?</p>{/if}
       <div class="actions split">
         <div class="actions">
           {#if tagDraft.original && !tagUsage}
-            <button class="danger" type="button" disabled={busy || staleTag || expired} onclick={(event) => confirmDelete ? saveTag(event, true) : confirmDelete = true}>{confirmDelete ? 'Confirm deletion' : 'Delete'}</button>
+            <button class="danger" class:danger-solid={confirmDelete} data-destructive type="button" disabled={busy || staleTag || expired || conflict} onclick={(event) => confirmDelete ? saveTag(event, true) : setConfirmation('delete', true)}>{confirmDelete ? 'Confirm deletion' : 'Delete'}</button>
           {/if}
+          {#if confirmDelete}<button class="quiet" data-cancel-confirmation type="button" onclick={() => setConfirmation('delete', false)} disabled={busy}>Cancel</button>{/if}
           {#if conflict}<button type="button" onclick={() => refresh(true)} disabled={busy}>Refresh</button>{/if}
         </div>
-        <button class="primary" type="submit" disabled={busy || staleTag || expired || conflict}>Save tag</button>
+        {#if !confirmDelete}<button class="primary" type="submit" disabled={busy || staleTag || expired || conflict}>{busy ? 'Working…' : 'Save tag'}</button>{/if}
       </div>
     </form>
   {:else if panel === 'settings' && connection}
     <p><a href={repositoryUrl(connection)} target="_blank" rel="noreferrer">{connection.owner}/{connection.repo} <Icon name="external" size={13} /></a></p>
     <p class="muted">{readOnly ? 'Public read-only connection.' : 'Connected with a token. GitHub authorizes each write when you save.'}</p>
     <form onsubmit={replaceToken}>
-      <label for="replacement">{readOnly ? 'Add a personal access token' : 'Replace personal access token'}</label>
-      <input id="replacement" data-focus type="password" autocomplete="off" spellcheck="false" bind:value={replacement} required disabled={busy} />
-      <label class="check"><input type="checkbox" bind:checked={rememberReplacement} disabled={busy} /> Remember token on this device</label>
-      {#if rememberReplacement}<p class="notice">Other apps hosted on this same origin can read browser storage, even at different paths.</p>{/if}
+      <div class="field">
+        <label for="replacement">{readOnly ? 'Add a personal access token' : 'Replace personal access token'}</label>
+        <input id="replacement" data-focus type="password" autocomplete="off" spellcheck="false" bind:value={replacement} required disabled={busy} />
+      </div>
+      <label class="check"><input type="checkbox" bind:checked={rememberReplacement} disabled={busy} aria-describedby={rememberReplacement ? 'remember-replacement-warning' : undefined} /> Remember token on this device</label>
+      {#if rememberReplacement}<p id="remember-replacement-warning" class="notice warning">Other apps hosted on this same origin can read browser storage, even at different paths.</p>{/if}
       <p><a href={tokenUrl(connection.owner)} target="_blank" rel="noreferrer">Create a fine-grained token <Icon name="external" size={13} /></a></p>
-      {#if confirmDisconnect}<p class="notice" role="alert">Disconnect this notebook and remove its local settings and credentials? Unsaved edits will be discarded.</p>{/if}
+      {#if confirmDisconnect}<p class="notice warning" role="alert">Disconnect this notebook and remove its local settings and credentials? Unsaved edits will be discarded.</p>{/if}
       <div class="actions split">
-        <button class="danger" type="button" onclick={() => confirmDisconnect ? disconnectNotebook() : confirmDisconnect = true} disabled={busy}>{confirmDisconnect ? 'Confirm disconnect' : 'Disconnect'}</button>
-        {#if reopeningPanel}<button type="button" onclick={() => { if (reopeningPanel) void showPanel(reopeningPanel); reopeningPanel = ''; }} disabled={busy}>Back to draft</button>{/if}
-        <button class="primary" type="submit" disabled={busy || !replacement.trim()}>Connect token</button>
+        <button class="danger" class:danger-solid={confirmDisconnect} data-destructive type="button" onclick={() => confirmDisconnect ? disconnectNotebook() : setConfirmation('disconnect', true)} disabled={busy}>{confirmDisconnect ? 'Confirm disconnect' : 'Disconnect'}</button>
+        {#if reopeningPanel && !confirmDisconnect}<button type="button" onclick={() => { if (reopeningPanel) void showPanel(reopeningPanel); reopeningPanel = ''; }} disabled={busy}>Back to draft</button>{/if}
+        {#if confirmDisconnect}
+          <button class="quiet" data-cancel-confirmation type="button" onclick={() => setConfirmation('disconnect', false)} disabled={busy}>Cancel</button>
+        {:else}
+          <button class="primary" type="submit" disabled={busy || !replacement.trim()}>{busy ? 'Connecting…' : 'Connect token'}</button>
+        {/if}
       </div>
     </form>
   {/if}
